@@ -1,6 +1,6 @@
 """Context-aware YAML detection engine mapped to MITRE ATT&CK with false-positive suppression."""
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Any, Dict, List
 import yaml
 
 
@@ -10,7 +10,7 @@ def load_rules(path: Path) -> List[Dict[str, Any]]:
 
 
 def _is_benign_context(ev: Dict[str, Any]) -> bool:
-    """Suppress common benign host noise (loopback healthchecks, kernel IPv6 MLD chatter, grep/ps self-inspections)."""
+    """Suppress common benign host noise without masking real malicious commands."""
     src_type = ev.get("source_type", "")
     msg = str(ev.get("message", "")).lower()
     cmd = str(ev.get("command_line", "")).lower()
@@ -55,18 +55,18 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
                 if any(pat.lower() in val for pat in rule["patterns"]):
                     matched = True
 
-            if "require_any_all" in rule and val:
+            if not matched and "require_any_all" in rule and val:
                 for token_group in rule["require_any_all"]:
                     if all(tok.lower() in val for tok in token_group):
                         matched = True
                         break
 
-            if "suspicious_ports" in rule:
+            if not matched and "suspicious_ports" in rule:
                 dport = int(ev.get("dest_port") or 0)
                 if dport in rule["suspicious_ports"]:
                     matched = True
 
-            if "event_ids" in rule and ev.get("event_id"):
+            if not matched and "event_ids" in rule and ev.get("event_id"):
                 if int(ev["event_id"]) in rule["event_ids"]:
                     matched = True
 
@@ -82,6 +82,8 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
                     "host": ev.get("host", "unknown"),
                     "user": ev.get("user", "-"),
                     "src_ip": ev.get("src_ip", ""),
+                    "source_file": ev.get("source_file", src_type),
+                    "line_no": ev.get("line_no", 0),
                     "timestamp": ev.get("timestamp", ""),
                     "evidence": ev.get("command_line") or ev.get("uri") or ev.get("message", ""),
                     "remediation": rule.get("remediation", ""),
