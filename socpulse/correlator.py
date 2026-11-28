@@ -39,7 +39,7 @@ def correlate_incidents(events: List[Dict[str, Any]], alerts: List[Dict[str, Any
                 ),
             })
 
-    # 2. Group high/critical Sigma & YARA alerts by host or source IP
+    # 2. Group multi-alert detection events by host or source IP
     by_actor = defaultdict(list)
     for al in alerts:
         key = al.get("src_ip") or al.get("host") or "unknown"

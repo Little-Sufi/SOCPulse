@@ -31,9 +31,11 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
 
     for ev in events:
         if _is_benign_context(ev):
+            ev["_triage_status"] = "SUPPRESSED_NOISE"
             suppressed_count += 1
             continue
 
+        ev_matched = False
         src_type = ev.get("source_type", "")
         for rule in rules:
             allowed_sources = rule.get("source_types", [])
@@ -69,6 +71,7 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
                     matched = True
 
             if matched:
+                ev_matched = True
                 alerts.append({
                     "rule_id": rule["id"],
                     "title": rule["title"],
@@ -84,5 +87,6 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
                     "remediation": rule.get("remediation", ""),
                     "verdict": "True Positive / Actionable",
                 })
+        ev["_triage_status"] = "ALERT" if ev_matched else "OBSERVED"
 
     return {"alerts": alerts, "suppressed_benign_events": suppressed_count}

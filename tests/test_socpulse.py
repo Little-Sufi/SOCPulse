@@ -10,9 +10,7 @@ import threading
 import urllib.request
 
 from main import make_web_handler, run_triage
-from socpulse.correlator import correlate_incidents
 from socpulse.detector import evaluate_events
-from socpulse.ioc import extract_iocs
 from socpulse.parsers import parse_linux_logs, parse_web_access, parse_windows_events, to_splunk_cim
 
 
@@ -40,11 +38,14 @@ Nov 28 20:03:45 kali sudo: amkc : TTY=pts/0 ; PWD=/home/amkc ; USER=root ; COMMA
     assert det["suppressed_benign_events"] == 3
 
 
-def test_live_host_telemetry_clean_and_error_free(tmp_path):
+def test_live_host_telemetry_dynamic_and_clean(tmp_path):
     summary = run_triage(live_host=True, live_limit=200, output_dir=tmp_path)
     assert summary["mode"] == "live_host"
     assert summary["events"] > 0
     assert summary["alerts"] == 0
+    assert len(summary["recent_events"]) > 0
+    assert len(summary["processes"]) > 0
+    assert summary["collected_at"]
     assert (tmp_path / "splunk_cim_events.json").exists()
     assert (tmp_path / "socpulse_incident_report.html").exists()
 
@@ -66,14 +67,13 @@ def test_attack_detection_correlation_and_iocs(tmp_path):
     assert "10.0.2.15" in summary["iocs"]["internal_ips"]
 
 
-
-def test_builtin_web_ui_html_and_api(tmp_path):
+def test_realtime_web_ui_live_and_custom_post(tmp_path):
     handler = make_web_handler(
         ROOT / "samples" / "linux_auth.log",
         ROOT / "samples" / "windows_events.jsonl",
         ROOT / "samples" / "web_access.log",
-        default_live=False,
-        default_limit=100,
+        default_live=True,
+        default_limit=120,
         output_dir=tmp_path,
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -81,16 +81,29 @@ def test_builtin_web_ui_html_and_api(tmp_path):
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/?mode=sample") as resp:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/") as resp:
             assert resp.status == 200
-            body = resp.read().decode("utf-8")
-            assert "SOCPulse Local Security Operations Workbench" in body
-            assert "185.220.101.45" in body
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/summary?mode=live&limit=100") as resp:
+            html_body = resp.read().decode("utf-8")
+            assert "SOCPulse — Real-Time Local Security Operations Workbench" in html_body
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/live?mode=live&limit=100") as resp:
             assert resp.status == 200
-            payload = json.loads(resp.read().decode("utf-8"))
-            assert payload["mode"] == "live_host"
-            assert payload["alerts"] == 0
+            live_payload = json.loads(resp.read().decode("utf-8"))
+            assert live_payload["mode"] == "live_host"
+            assert len(live_payload["recent_events"]) > 0
+            assert len(live_payload["processes"]) > 0
+        attack_raw = (
+            "Nov 28 20:41:01 kali sshd[1]: Failed password for root from 198.51.100.88 port 50001 ssh2\n"
+            "Nov 28 20:41:02 kali sshd[2]: Failed password for root from 198.51.100.88 port 50002 ssh2\n"
+            "Nov 28 20:41:03 kali sshd[3]: Failed password for root from 198.51.100.88 port 50003 ssh2\n"
+            "Nov 28 20:41:05 kali sshd[4]: Accepted password for admin from 198.51.100.88 port 50004 ssh2\n"
+        ).encode("utf-8")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/analyze", data=attack_raw, method="POST")
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 200
+            post_payload = json.loads(resp.read().decode("utf-8"))
+            assert post_payload["mode"] == "custom_input"
+            assert post_payload["incidents"] >= 1
+            assert "198.51.100.88" in post_payload["iocs"]["external_ips"]
     finally:
         server.shutdown()
         server.server_close()
