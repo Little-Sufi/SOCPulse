@@ -61,13 +61,31 @@ Local Linux Host / Custom Log Files / Pasted Telemetry
    Suppresses benign system noise; flags MITRE ATT&CK T1059, T1571, T1190, T1136
           │
           ▼
-4. Incident Correlator & IOC Extractor (socpulse/correlator.py + socpulse/ioc.py)
-   Links brute-force failures + compromise (T1110 -> T1078);
-   separates external vs. private/loopback IPv4 & IPv6 IOCs
+4. Incident Correlation, Behavioral Anomalies & IOCs (socpulse/correlator.py, socpulse/anomaly.py, socpulse/ioc.py)
+   Links brute-force failures + compromise (T1110 -> T1078), firewall/web bursts, and separates external vs. internal IPs
           │
           ▼
-5. Live Interfaces & Reports (main.py, app.py, socpulse/reporter.py)
-   Auto-refreshing Local Web UI (127.0.0.1:8765), Streamlit App, JSON/HTML/MD
+5. SQLite Persistent Memory & Continuous Folder Watcher (socpulse/memory_db.py, socpulse/folder_monitor.py)
+   Tracks file byte offsets (zero duplicate alerts), host baselines, repeat-offender IPs, and real-time directory scans
+          │
+          ▼
+6. Live Interfaces & Multi-File Upload (main.py, app.py, socpulse/reporter.py)
+   Multi-file log upload, Folder Monitor tab, SQLite Memory explorer, Auto-refreshing Local Web UI (127.0.0.1:8765), Streamlit App, JSON/HTML/MD
+```
+
+---
+
+## Multi-File Upload & Continuous Folder Watching
+
+```bash
+# Start Local Web Workbench (Multi-File Upload + Folder Monitor + SQLite Memory)
+./run.sh --web-ui
+
+# Monitor any custom folder continuously from CLI (incremental SQLite byte-offset memory)
+python3 main.py --watch-dir /var/log --interval 4
+
+# Analyze one or more specific log files directly
+python3 main.py --files samples/linux_auth.log samples/windows_events.jsonl samples/web_access.log
 ```
 
 ---
