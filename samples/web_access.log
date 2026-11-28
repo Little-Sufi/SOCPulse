@@ -1,0 +1,4 @@
+198.51.100.22 - - [28/Nov/2026:10:15:01 +0000] "GET /login?id=1' UNION SELECT null,password FROM users-- HTTP/1.1" 500 1240 "-" "sqlmap/1.8"
+198.51.100.22 - - [28/Nov/2026:10:15:04 +0000] "GET /download?file=../../../../etc/passwd HTTP/1.1" 200 1850 "-" "curl/8.5"
+198.51.100.22 - - [28/Nov/2026:10:15:09 +0000] "GET /search?q=<script>alert(document.cookie)</script> HTTP/1.1" 200 940 "-" "Mozilla/5.0"
+10.0.2.15 - - [28/Nov/2026:10:16:00 +0000] "GET /healthz HTTP/1.1" 200 15 "-" "kube-probe/1.29"
