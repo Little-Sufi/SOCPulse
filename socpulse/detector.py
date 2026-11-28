@@ -1,60 +1,76 @@
-"""Sigma YAML and YARA signature detection engine mapped to MITRE ATT&CK."""
-import re
+"""Context-aware YAML detection engine mapped to MITRE ATT&CK with false-positive suppression."""
 from pathlib import Path
 from typing import Dict, List, Any
 import yaml
 
 
-def load_sigma_rules(path: Path) -> List[Dict[str, Any]]:
+def load_rules(path: Path) -> List[Dict[str, Any]]:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return data.get("rules", [])
 
 
-def parse_yara_rules(path: Path) -> List[Dict[str, Any]]:
-    """Parse simplified YARA rule blocks into pure-Python matchers (works everywhere without C build deps)."""
-    text = path.read_text(encoding="utf-8")
-    rules: List[Dict[str, Any]] = []
-    for match in re.finditer(r"rule\s+(\w+)\s*\{(.*?)\}", text, re.S):
-        name, body = match.group(1), match.group(2)
-        meta = dict(re.findall(r'(\w+)\s*=\s*"([^"]*)"', body.split("strings:")[0]))
-        strings = re.findall(r'\$\w+\s*=\s*"([^"]+)"(?:\s+(nocase))?', body)
-        rules.append({"name": name, "meta": meta, "strings": strings})
-    return rules
+def _is_benign_context(ev: Dict[str, Any]) -> bool:
+    """Suppress common benign host noise (loopback healthchecks, kernel IPv6 MLD chatter, grep/ps self-inspections)."""
+    src_type = ev.get("source_type", "")
+    msg = str(ev.get("message", "")).lower()
+    cmd = str(ev.get("command_line", "")).lower()
+
+    if src_type == "web_access" and ev.get("uri", "").startswith(("/healthz", "/metrics", "/favicon.ico")):
+        return True
+    if src_type == "linux_journal" and ("kernel: ipv6: mld:" in msg or "networkmanager[" in msg):
+        return True
+    if src_type == "process_audit" and (cmd.startswith("grep ") or cmd.startswith("rg ") or "pytest" in cmd):
+        return True
+    return False
 
 
-def evaluate_events(
-    events: List[Dict[str, Any]],
-    sigma_path: Path,
-    yara_path: Path,
-) -> List[Dict[str, Any]]:
+def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str, Any]:
+    rules = load_rules(rules_path) if rules_path.exists() else []
     alerts: List[Dict[str, Any]] = []
-    sigma_rules = load_sigma_rules(sigma_path) if sigma_path.exists() else []
-    yara_rules = parse_yara_rules(yara_path) if yara_path.exists() else []
+    suppressed_count = 0
 
     for ev in events:
-        src_type = ev.get("source_type", "")
-        msg = str(ev.get("message", ""))
+        if _is_benign_context(ev):
+            suppressed_count += 1
+            continue
 
-        # Sigma rules
-        for rule in sigma_rules:
-            if rule.get("source_types") and src_type not in rule["source_types"]:
+        src_type = ev.get("source_type", "")
+        for rule in rules:
+            allowed_sources = rule.get("source_types", [])
+            if allowed_sources and src_type not in allowed_sources:
                 continue
+
             matched = False
-            if "match_any" in rule:
-                field = rule["match_any"]["field"]
-                val = str(ev.get(field, ""))
-                if any(pat.lower() in val.lower() for pat in rule["match_any"]["patterns"]):
-                    req_all = rule.get("require_all_in_message", [])
-                    if all(r.lower() in msg.lower() for r in req_all):
+            field_name = rule.get("field", "message")
+            val = str(ev.get(field_name, "")).lower()
+
+            if "ignore_paths" in rule and src_type == "web_access":
+                uri_low = str(ev.get("uri", "")).lower()
+                if any(uri_low.startswith(p) for p in rule["ignore_paths"]):
+                    continue
+
+            if "patterns" in rule and val:
+                if any(pat.lower() in val for pat in rule["patterns"]):
+                    matched = True
+
+            if "require_any_all" in rule and val:
+                for token_group in rule["require_any_all"]:
+                    if all(tok.lower() in val for tok in token_group):
                         matched = True
-            if "match_ports" in rule:
-                if int(ev.get("dest_port") or 0) in rule["match_ports"]:
+                        break
+
+            if "suspicious_ports" in rule:
+                dport = int(ev.get("dest_port") or 0)
+                if dport in rule["suspicious_ports"]:
+                    matched = True
+
+            if "event_ids" in rule and ev.get("event_id"):
+                if int(ev["event_id"]) in rule["event_ids"]:
                     matched = True
 
             if matched:
                 alerts.append({
                     "rule_id": rule["id"],
-                    "engine": "Sigma",
                     "title": rule["title"],
                     "severity": rule["severity"],
                     "mitre_tactic": rule["mitre_tactic"],
@@ -64,34 +80,9 @@ def evaluate_events(
                     "user": ev.get("user", "-"),
                     "src_ip": ev.get("src_ip", ""),
                     "timestamp": ev.get("timestamp", ""),
-                    "evidence": ev.get("command_line") or ev.get("uri") or msg,
+                    "evidence": ev.get("command_line") or ev.get("uri") or ev.get("message", ""),
                     "remediation": rule.get("remediation", ""),
-                    "status": "Open",
+                    "verdict": "True Positive / Actionable",
                 })
 
-        # YARA signatures against command_line / raw message
-        scan_blob = f"{ev.get('command_line', '')} {msg}"
-        for yr in yara_rules:
-            hits = []
-            for s_val, nocase in yr["strings"]:
-                if (s_val.lower() in scan_blob.lower()) if nocase else (s_val in scan_blob):
-                    hits.append(s_val)
-            if hits:
-                alerts.append({
-                    "rule_id": f"YARA-{yr['name']}",
-                    "engine": "YARA",
-                    "title": f"YARA Signature Match: {yr['name']}",
-                    "severity": yr["meta"].get("severity", "High"),
-                    "mitre_tactic": "Execution",
-                    "mitre_technique": yr["meta"].get("mitre", "T1059"),
-                    "kill_chain": "Exploitation / Installation",
-                    "host": ev.get("host", "unknown"),
-                    "user": ev.get("user", "-"),
-                    "src_ip": ev.get("src_ip", ""),
-                    "timestamp": ev.get("timestamp", ""),
-                    "evidence": f"Matched tokens {hits} in: {scan_blob[:220]}",
-                    "remediation": yr["meta"].get("description", "Inspect matched artifact and isolate host."),
-                    "status": "Open",
-                })
-
-    return alerts
+    return {"alerts": alerts, "suppressed_benign_events": suppressed_count}

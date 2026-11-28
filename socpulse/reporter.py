@@ -9,19 +9,23 @@ def generate_markdown_report(
     alerts: List[Dict[str, Any]],
     incidents: List[Dict[str, Any]],
     iocs: Dict[str, List[str]],
+    suppressed: int = 0,
 ) -> str:
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     lines = [
         f"# SOCPulse Incident Triage Report ({ts})",
         "",
         "## Executive Summary",
-        f"- **Events Analyzed:** {len(events)}",
-        f"- **Alerts Triggered:** {len(alerts)}",
-        f"- **Correlated Incidents:** {len(incidents)}",
+        f"- **Total Events Analyzed:** {len(events)}",
+        f"- **Benign System Noise Suppressed:** {suppressed}",
+        f"- **Actionable Alerts Triggered:** {len(alerts)}",
+        f"- **Correlated Security Incidents:** {len(incidents)}",
         f"- **External IOC IPs:** {', '.join(iocs.get('external_ips', [])) or 'None'}",
         "",
         "## Correlated Security Incidents",
     ]
+    if not incidents:
+        lines.append("- No correlated multi-stage incidents detected.")
     for inc in incidents:
         lines.extend([
             f"### [{inc['severity']}] {inc['incident_id']}: {inc['title']}",
@@ -30,11 +34,13 @@ def generate_markdown_report(
             "",
         ])
     lines.append("## Triggered Detection Alerts")
+    if not alerts:
+        lines.append("- Clean baseline: 0 malicious alerts triggered.")
     for al in alerts:
         lines.extend([
-            f"- **[{al['severity']}] {al['rule_id']} ({al['engine']}) — {al['title']}**",
+            f"- **[{al['severity']}] {al['rule_id']} — {al['title']}**",
             f"  - Host: `{al['host']}` | User: `{al['user']}` | Src IP: `{al['src_ip']}` | ATT&CK: `{al['mitre_technique']}`",
-            f"  - Evidence: `{al['evidence'][:200]}`",
+            f"  - Evidence: `{str(al['evidence'])[:200]}`",
         ])
     return "\n".join(lines) + "\n"
 
@@ -44,6 +50,7 @@ def generate_html_report(
     alerts: List[Dict[str, Any]],
     incidents: List[Dict[str, Any]],
     iocs: Dict[str, List[str]],
+    suppressed: int = 0,
 ) -> str:
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     inc_cards = "".join(
@@ -51,12 +58,12 @@ def generate_html_report(
         f"<p><strong>MITRE ATT&CK:</strong> {', '.join(inc['mitre_techniques'])}</p>"
         f"<p><strong>Response:</strong> {inc['recommended_action']}</p></div>"
         for inc in incidents
-    )
+    ) or "<p>No correlated security incidents detected.</p>"
     al_rows = "".join(
-        f"<tr><td>{al['severity']}</td><td>{al['rule_id']}</td><td>{al['engine']}</td>"
-        f"<td>{al['title']}</td><td>{al['mitre_technique']}</td><td><code>{al['src_ip']}</code></td></tr>"
+        f"<tr><td>{al['severity']}</td><td>{al['rule_id']}</td><td>{al['title']}</td>"
+        f"<td>{al['mitre_technique']}</td><td><code>{al['src_ip']}</code></td><td>{al['verdict']}</td></tr>"
         for al in alerts
-    )
+    ) or "<tr><td colspan='6'>Clean baseline: 0 alerts triggered.</td></tr>"
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>SOCPulse Incident Report</title>
 <style>body{{font-family:Arial,sans-serif;max-width:1050px;margin:24px auto;padding:0 16px;color:#0f172a}}
@@ -64,16 +71,16 @@ def generate_html_report(
 table{{width:100%;border-collapse:collapse;margin-top:12px}}th,td{{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:14px}}
 th{{background:#0f172a;color:#fff}}</style></head>
 <body><h1>SOCPulse Security Operations Report ({ts})</h1>
-<p><strong>Events:</strong> {len(events)} | <strong>Alerts:</strong> {len(alerts)} | <strong>Incidents:</strong> {len(incidents)} | <strong>External IPs:</strong> {', '.join(iocs.get('external_ips', [])) or 'None'}</p>
+<p><strong>Events:</strong> {len(events)} | <strong>Suppressed Noise:</strong> {suppressed} | <strong>Alerts:</strong> {len(alerts)} | <strong>Incidents:</strong> {len(incidents)} | <strong>External IPs:</strong> {', '.join(iocs.get('external_ips', [])) or 'None'}</p>
 <h2>Correlated Incidents</h2>{inc_cards}
-<h2>Detection Alerts</h2><table><thead><tr><th>Severity</th><th>Rule</th><th>Engine</th><th>Title</th><th>ATT&amp;CK</th><th>Source IP</th></tr></thead><tbody>{al_rows}</tbody></table>
+<h2>Detection Alerts</h2><table><thead><tr><th>Severity</th><th>Rule</th><th>Title</th><th>ATT&amp;CK</th><th>Source IP</th><th>Verdict</th></tr></thead><tbody>{al_rows}</tbody></table>
 </body></html>"""
 
 
-def save_reports(output_dir: Path, events, alerts, incidents, iocs) -> Dict[str, Path]:
+def save_reports(output_dir: Path, events, alerts, incidents, iocs, suppressed: int = 0) -> Dict[str, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     md_p = output_dir / "socpulse_incident_report.md"
     html_p = output_dir / "socpulse_incident_report.html"
-    md_p.write_text(generate_markdown_report(events, alerts, incidents, iocs), encoding="utf-8")
-    html_p.write_text(generate_html_report(events, alerts, incidents, iocs), encoding="utf-8")
+    md_p.write_text(generate_markdown_report(events, alerts, incidents, iocs, suppressed), encoding="utf-8")
+    html_p.write_text(generate_html_report(events, alerts, incidents, iocs, suppressed), encoding="utf-8")
     return {"markdown": md_p, "html": html_p}

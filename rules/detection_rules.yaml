@@ -1,0 +1,60 @@
+rules:
+  - id: SP-1001
+    title: Encoded or Hidden PowerShell Execution
+    severity: Critical
+    mitre_tactic: Execution
+    mitre_technique: T1059.001
+    kill_chain: Installation / Execution
+    source_types: [windows_event]
+    field: command_line
+    patterns: ["-encodedcommand", " -enc ", "-w hidden", "invoke-expression", "downloadstring"]
+    remediation: "Isolate host, inspect PowerShell ScriptBlock logs (Event ID 4104), decode base64 payload, and reset user credentials."
+
+  - id: SP-1002
+    title: Suspicious Outbound C2 / Non-Standard Listener Port
+    severity: High
+    mitre_tactic: Command and Control
+    mitre_technique: T1571
+    kill_chain: Command & Control
+    source_types: [windows_event, network_socket]
+    suspicious_ports: [4444, 1337, 5555, 6666, 9001, 31337]
+    remediation: "Block remote IP at perimeter firewall, inspect owning PID/binary, and check persistence mechanisms."
+
+  - id: SP-1003
+    title: Remote Payload Pipe-to-Shell Execution
+    severity: Critical
+    mitre_tactic: Execution
+    mitre_technique: T1059.004
+    kill_chain: Exploitation
+    source_types: [linux_journal, linux_auth, process_audit]
+    field: command_line
+    require_any_all:
+      - ["curl", "|", "bash"]
+      - ["curl", "|", "sh"]
+      - ["wget", "|", "bash"]
+      - ["wget", "|", "sh"]
+      - ["/dev/tcp/"]
+    remediation: "Terminate suspicious shell PID, inspect /tmp and crontab for persistence, and rotate invoking user credentials."
+
+  - id: SP-1004
+    title: Web Application SQLi / XSS / LFI Attack Probe
+    severity: High
+    mitre_tactic: Initial Access
+    mitre_technique: T1190
+    kill_chain: Delivery / Exploitation
+    source_types: [web_access]
+    field: uri_decoded
+    patterns: ["union select", "union all select", "../etc/passwd", "..\\..\\", "<script>", "onerror=", "sqlmap"]
+    ignore_paths: ["/healthz", "/metrics", "/favicon.ico"]
+    remediation: "Block offending external IP on WAF/reverse proxy, validate parameter sanitization, and inspect 200/500 responses."
+
+  - id: SP-1005
+    title: Sensitive Account Modification or Privilege Escalation
+    severity: Medium
+    mitre_tactic: Persistence
+    mitre_technique: T1136
+    kill_chain: Installation
+    source_types: [windows_event, linux_journal, linux_auth]
+    event_ids: [4720, 4732]
+    patterns: ["useradd ", "usermod -ag sudo", "usermod -ag wheel"]
+    remediation: "Verify account creation/group escalation against approved change tickets."

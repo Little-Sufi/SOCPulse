@@ -2,11 +2,11 @@
   <img src="docs/assets/socpulse-banner.svg" alt="SOCPulse Banner" width="100%" />
 </p>
 
-# SOCPulse — Defensive SIEM Log Triage, Detection & Incident Response Engine
+# SOCPulse — Live Host Telemetry, SIEM Log Triage & Incident Correlation
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)](https://python.org)
 [![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-red?logo=streamlit)](https://streamlit.io)
-[![MITRE ATT&CK](https://img.shields.io/badge/Framework-MITRE%20ATT%26CK-0284c7)](rules/sigma/soc_rules.yaml)
+[![MITRE ATT&CK](https://img.shields.io/badge/Framework-MITRE%20ATT%26CK-0284c7)](rules/detection_rules.yaml)
 [![Live Workbench](https://img.shields.io/badge/Live%20Site-Browser%20Triage-22d3ee)](https://little-sufi.github.io/SOCPulse/)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -16,40 +16,38 @@ Created & Maintained by **[Amar Sufiyan KC (@Little-Sufi)](https://github.com/Li
 
 ## Executive Overview
 
-**SOCPulse** is a blue-team Security Operations Center (SOC) log ingestion, detection engineering, alert correlation, and incident triage platform built for analyzing **Linux Auth Logs**, **Windows Sysmon / Security Event Logs**, and **Web Access Logs**.
+**SOCPulse** is a defensive Security Operations Center (SOC) telemetry collector, SIEM log normalizer, and incident correlation platform built for analyzing **live Linux host logs (`journalctl`, `/var/log/auth.log`, `ss` sockets, `ps` processes)**, **Windows Event Logs**, and **Web Access Logs** with false-positive suppression.
 
 ---
 
-## Core Defensive Capabilities
+## Core Capabilities
 
-1. **Multi-Source Log Ingestion & Splunk CIM Normalization (`socpulse/parsers.py`)**
-   - Parses SSH/sudo `auth.log`, Windows Security (`4624`/`4625`) + Sysmon (`Event ID 1/3/11`) JSONL logs, and HTTP access logs.
-   - Exports **Splunk Common Information Model (CIM)** JSON events ready for SIEM ingestion.
-2. **Sigma YAML & YARA Signature Detection (`socpulse/detector.py`)**
-   - Evaluates Sigma-style YAML rules (`rules/sigma/soc_rules.yaml`) and YARA signature rules (`rules/yara/payload_signatures.yar`) mapped to **MITRE ATT&CK** (`T1059.001`, `T1059.004`, `T1110`, `T1078`, `T1190`, `T1571`) and **Cyber Kill Chain** stages.
-3. **Incident Correlation & Automated IOC Extraction (`socpulse/correlator.py`, `socpulse/ioc.py`)**
-   - Correlates brute-force failures followed by successful authentication (`T1110 -> T1078`) and multi-alert attack chains into actionable Tier-1/Tier-2 SOC incidents.
-   - Extracts external/internal IPs, URLs, MD5/SHA256 hashes, and targeted user accounts.
-4. **Streamlit SOC Dashboard, CLI & Live Browser Workbench**
-   - `app.py`: Interactive Streamlit dashboard with live alert tables, incident triage cards, and 1-click Splunk CIM / HTML / Markdown report downloads.
-   - `main.py`: Headless CLI pipeline exporting JSON IOCs, Splunk CIM events, and HTML/Markdown IR reports.
-   - **Live Browser Workbench:** Run log triage and export reports directly in your browser at **[little-sufi.github.io/SOCPulse](https://little-sufi.github.io/SOCPulse/)**.
+1. **Live Host Telemetry Collection (`socpulse/collector.py`)**
+   - Captures live Linux `journalctl` entries, `/var/log/auth.log`, active network sockets (`ss -tunap`), and running processes (`ps`).
+2. **Multi-Source Parsing & Splunk CIM Export (`socpulse/parsers.py`)**
+   - Normalizes Linux auth/journal, Windows Security Event IDs (`4624`, `4625`, `4688`, `4720`, `4732`), socket states, and HTTP requests into **Splunk Common Information Model (CIM)** JSON events.
+3. **Context-Aware Detection & False-Positive Suppression (`socpulse/detector.py`)**
+   - Evaluates YAML detection rules (`rules/detection_rules.yaml`) mapped to **MITRE ATT&CK** and **Cyber Kill Chain** while suppressing benign loopback health probes, kernel IPv6 MLD chatter, and normal system traffic.
+4. **Incident Correlation & IPv4/IPv6 IOC Extraction (`socpulse/correlator.py`, `socpulse/ioc.py`)**
+   - Correlates brute-force authentication failures followed by successful login (`T1110 -> T1078`) and multi-stage attack chains; classifies external vs. internal/loopback IPv4 & IPv6 IOCs.
+5. **CLI (`main.py`), Streamlit Dashboard (`app.py`) & Browser Workbench**
+   - Try the interactive browser analyzer live at **[little-sufi.github.io/SOCPulse](https://little-sufi.github.io/SOCPulse/)**.
 
 ---
 
-## Quick Start & Testing
+## Quick Start & Verification
 
 ```bash
 git clone https://github.com/Little-Sufi/SOCPulse.git
 cd SOCPulse
 pip install -r requirements.txt
 
-# Run automated pytest verification suite
+# Run automated pytest verification (includes live host zero-false-positive check)
 pytest tests/ -v
 
-# Run CLI triage on built-in attack simulation logs
-python3 main.py
+# Capture and triage live host logs from this machine
+python3 main.py --live --limit 500
 
-# Launch Streamlit SOC dashboard
+# Launch interactive Streamlit SOC dashboard
 streamlit run app.py
 ```
