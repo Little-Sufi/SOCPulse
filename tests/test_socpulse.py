@@ -4,7 +4,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from main import run_triage
+from http.server import ThreadingHTTPServer
+import json
+import threading
+import urllib.request
+
+from main import make_web_handler, run_triage
 from socpulse.correlator import correlate_incidents
 from socpulse.detector import evaluate_events
 from socpulse.ioc import extract_iocs
@@ -59,3 +64,33 @@ def test_attack_detection_correlation_and_iocs(tmp_path):
     assert "203.0.113.99" in summary["iocs"]["external_ips"]
     assert "198.51.100.22" in summary["iocs"]["external_ips"]
     assert "10.0.2.15" in summary["iocs"]["internal_ips"]
+
+
+
+def test_builtin_web_ui_html_and_api(tmp_path):
+    handler = make_web_handler(
+        ROOT / "samples" / "linux_auth.log",
+        ROOT / "samples" / "windows_events.jsonl",
+        ROOT / "samples" / "web_access.log",
+        default_live=False,
+        default_limit=100,
+        output_dir=tmp_path,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/?mode=sample") as resp:
+            assert resp.status == 200
+            body = resp.read().decode("utf-8")
+            assert "SOCPulse Local Security Operations Workbench" in body
+            assert "185.220.101.45" in body
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/summary?mode=live&limit=100") as resp:
+            assert resp.status == 200
+            payload = json.loads(resp.read().decode("utf-8"))
+            assert payload["mode"] == "live_host"
+            assert payload["alerts"] == 0
+    finally:
+        server.shutdown()
+        server.server_close()
