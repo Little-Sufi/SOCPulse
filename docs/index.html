@@ -106,7 +106,7 @@ Nov 28 10:12:40 web-prod-01 sudo: deploy : COMMAND=/bin/bash -c "curl -fsSL http
           alerts.push({sev:"High",id:"SP-1002",title:"Suspicious Outbound C2 Port Connection",mitre:"T1571",ev:line.slice(0,110)});
         if(/(curl|wget).*\|\s*(bash|sh)/i.test(line))
           alerts.push({sev:"Critical",id:"SP-1003",title:"Remote Payload Pipe-to-Shell Execution",mitre:"T1059.004",ev:line.slice(0,110)});
-        if(/union select|\.\.\/etc\/passwd|<script>|sqlmap/i.test(line))
+        if(/union select|\.\.\/etc\/passwd|\x3cscript>|sqlmap/i.test(line))
           alerts.push({sev:"High",id:"SP-1004",title:"Web Injection / Traversal Attack Probe",mitre:"T1190",ev:line.slice(0,110)});
       }
       const incs = [];
