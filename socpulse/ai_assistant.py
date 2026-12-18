@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional
 import urllib.request
 
@@ -15,7 +16,9 @@ def _discover_ai() -> Optional[Dict[str, str]]:
             d = json.loads(r.read().decode("utf-8", errors="replace"))
             models = [m.get("name") for m in (d.get("models") or []) if m.get("name")]
             if models:
-                return {"provider": "ollama", "endpoint": ollama, "model": models[0]}
+                # Prefer fast non-reasoning models first so interactive SOC triage stays responsive.
+                ordered = sorted(models, key=lambda n: ("-r1" in n.lower() or "thinking" in n.lower(), len(n)))
+                return {"provider": "ollama", "endpoint": ollama, "model": ordered[0]}
     except Exception:
         pass
     for env_k, pid, ep, mod_env in (
@@ -30,6 +33,25 @@ def _discover_ai() -> Optional[Dict[str, str]]:
     if gem:
         return {"provider": "gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta", "model": os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"), "key": gem}
     return None
+
+
+def _deterministic_fallback(context: Dict[str, Any], note: str = "") -> Dict[str, Any]:
+    inc_lines = "; ".join(f"[{i.get('severity')}] {i.get('title')}" for i in context.get("incidents", [])[:5]) or "None"
+    iocs = " | ".join(context.get("iocs", {}).get("external_ips", [])[:5]) or "none"
+    prefix = f"({note})\n" if note else ""
+    return {
+        "provider": "deterministic-fallback",
+        "model": "socpulse-rules",
+        "analysis": (
+            f"{prefix}Analyzed {context['events']} events ({context['suppressed_noise']} benign suppressed), "
+            f"{len(context['alerts'])} actionable alert(s), and {len(context['incidents'])} correlated incident(s).\n"
+            f"Correlated Incidents: {inc_lines}\n"
+            "Recommended triage & hunting commands:\n"
+            "- Linux auth/journal: `journalctl -u ssh -n 200 --no-pager`\n"
+            "- Active sockets: `ss -tunap | grep ESTAB`\n"
+            f"- Splunk/IOC filter: `index=* ({iocs})`"
+        ),
+    }
 
 
 def analyze_soc_triage_with_ai(summary: Dict[str, Any], question: str = "") -> Dict[str, Any]:
@@ -49,29 +71,25 @@ def analyze_soc_triage_with_ai(summary: Dict[str, Any], question: str = "") -> D
     )
     target = _discover_ai()
     if not target:
-        return {
-            "provider": "deterministic-fallback",
-            "model": "socpulse-rules",
-            "analysis": (
-                f"Analyzed {context['events']} events ({context['suppressed_noise']} benign suppressed), "
-                f"{len(context['alerts'])} actionable alert(s), and {len(context['incidents'])} correlated incident(s). "
-                "Recommended triage commands:\n"
-                "- Linux auth/journal: `journalctl -u ssh -n 200 --no-pager`\n"
-                "- Active sockets: `ss -tunap | grep ESTAB`\n"
-                "- External IOC filter: `" + (" | ".join(context["iocs"].get("external_ips", [])[:5]) or "none") + "`"
-            ),
-        }
+        return _deterministic_fallback(context)
     try:
         if target["provider"] == "ollama":
             req = urllib.request.Request(
                 f"{target['endpoint']}/api/generate",
-                data=json.dumps({"model": target["model"], "prompt": prompt, "stream": False}).encode(),
+                data=json.dumps({
+                    "model": target["model"],
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {"num_predict": 450, "temperature": 0.2},
+                }).encode(),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 d = json.loads(r.read().decode())
-                return {"provider": "ollama", "model": target["model"], "analysis": d.get("response", "").strip()}
+                txt = re.sub(r"<think>.*?</think>", "", d.get("response", ""), flags=re.DOTALL).strip()
+                if txt:
+                    return {"provider": "ollama", "model": target["model"], "analysis": txt}
         if target["provider"] == "gemini":
             req = urllib.request.Request(
                 f"{target['endpoint']}/models/{target['model']}:generateContent",
@@ -79,7 +97,7 @@ def analyze_soc_triage_with_ai(summary: Dict[str, Any], question: str = "") -> D
                 headers={"Content-Type": "application/json", "X-goog-api-key": target["key"]},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 d = json.loads(r.read().decode())
                 txt = d["candidates"][0]["content"]["parts"][0]["text"]
                 return {"provider": "gemini", "model": target["model"], "analysis": txt.strip()}
@@ -95,10 +113,10 @@ def analyze_soc_triage_with_ai(summary: Dict[str, Any], question: str = "") -> D
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {target['key']}"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 d = json.loads(r.read().decode())
                 txt = d["choices"][0]["message"]["content"]
                 return {"provider": target["provider"], "model": model_name, "analysis": txt.strip()}
     except Exception as exc:
-        return {"provider": "fallback", "model": "socpulse-rules", "analysis": f"AI provider call failed ({exc})."}
-    return {"provider": "fallback", "model": "socpulse-rules", "analysis": "Configure OLLAMA_HOST or GEMINI_API_KEY/GROQ_API_KEY/OPENROUTER_API_KEY for live LLM analysis."}
+        return _deterministic_fallback(context, note=f"LLM unavailable: {exc}")
+    return _deterministic_fallback(context)
