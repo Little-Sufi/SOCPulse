@@ -175,3 +175,29 @@ def test_web_ui_upload_and_folder_watch_endpoints(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_html_report_escaping_and_ai_assistant(tmp_path):
+    from socpulse.ai_assistant import analyze_soc_triage_with_ai
+    from socpulse.reporter import generate_html_report
+
+    xss_log = '198.51.100.77 - - [28/Nov/2026:10:15:01 +0000] "GET /?q=<script>alert(1)</script> HTTP/1.1" 200 100 "-" "curl/8.5"\n'
+    summary = run_triage(
+        uploaded_files=[("xss_probe.log", xss_log)],
+        output_dir=tmp_path,
+        memory=SOCMemoryStore(tmp_path / "xss_mem.db"),
+    )
+    html_text = Path(summary["reports"]["html"]).read_text(encoding="utf-8")
+    assert "<script>alert(1)</script>" not in html_text
+
+    crafted_html = generate_html_report(
+        [],
+        [{"severity": "High", "rule_id": "TEST-1", "title": "<script>alert(1)</script>", "mitre_technique": "T1190", "src_ip": "1.2.3.4", "verdict": "Actionable"}],
+        [],
+        {"external_ips": ["1.2.3.4"]},
+    )
+    assert "<script>alert(1)</script>" not in crafted_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in crafted_html
+
+    ai_res = analyze_soc_triage_with_ai(summary, "Summarize detected alerts and suggest Splunk query.")
+    assert ai_res.get("analysis") and len(ai_res["analysis"]) > 10

@@ -1,5 +1,6 @@
 """Generates clean HTML and Markdown SOC Incident Triage Reports."""
 from datetime import datetime
+import html
 from pathlib import Path
 from typing import Dict, List, Any
 
@@ -54,14 +55,14 @@ def generate_html_report(
 ) -> str:
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     inc_cards = "".join(
-        f"<div class='card'><h3>[{inc['severity']}] {inc['incident_id']} — {inc['title']}</h3>"
-        f"<p><strong>MITRE ATT&CK:</strong> {', '.join(inc['mitre_techniques'])}</p>"
-        f"<p><strong>Response:</strong> {inc['recommended_action']}</p></div>"
+        f"<div class='card'><h3>[{html.escape(str(inc['severity']))}] {html.escape(str(inc['incident_id']))} — {html.escape(str(inc['title']))}</h3>"
+        f"<p><strong>MITRE ATT&CK:</strong> {html.escape(', '.join(inc['mitre_techniques']))}</p>"
+        f"<p><strong>Response:</strong> {html.escape(str(inc['recommended_action']))}</p></div>"
         for inc in incidents
     ) or "<p>No correlated security incidents detected.</p>"
     al_rows = "".join(
-        f"<tr><td>{al['severity']}</td><td>{al['rule_id']}</td><td>{al['title']}</td>"
-        f"<td>{al['mitre_technique']}</td><td><code>{al['src_ip']}</code></td><td>{al['verdict']}</td></tr>"
+        f"<tr><td>{html.escape(str(al['severity']))}</td><td>{html.escape(str(al['rule_id']))}</td><td>{html.escape(str(al['title']))}</td>"
+        f"<td>{html.escape(str(al['mitre_technique']))}</td><td><code>{html.escape(str(al['src_ip']))}</code></td><td>{html.escape(str(al['verdict']))}</td></tr>"
         for al in alerts
     ) or "<tr><td colspan='6'>Clean baseline: 0 alerts triggered.</td></tr>"
     return f"""<!DOCTYPE html>
@@ -70,8 +71,8 @@ def generate_html_report(
 .card{{border:1px solid #cbd5e1;border-left:5px solid #dc2626;padding:12px 16px;border-radius:6px;margin:10px 0;background:#f8fafc}}
 table{{width:100%;border-collapse:collapse;margin-top:12px}}th,td{{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:14px}}
 th{{background:#0f172a;color:#fff}}</style></head>
-<body><h1>SOCPulse Security Operations Report ({ts})</h1>
-<p><strong>Events:</strong> {len(events)} | <strong>Suppressed Noise:</strong> {suppressed} | <strong>Alerts:</strong> {len(alerts)} | <strong>Incidents:</strong> {len(incidents)} | <strong>External IPs:</strong> {', '.join(iocs.get('external_ips', [])) or 'None'}</p>
+<body><h1>SOCPulse Security Operations Report ({html.escape(ts)})</h1>
+<p><strong>Events:</strong> {len(events)} | <strong>Suppressed Noise:</strong> {suppressed} | <strong>Alerts:</strong> {len(alerts)} | <strong>Incidents:</strong> {len(incidents)} | <strong>External IPs:</strong> {html.escape(', '.join(iocs.get('external_ips', [])) or 'None')}</p>
 <h2>Correlated Incidents</h2>{inc_cards}
 <h2>Detection Alerts</h2><table><thead><tr><th>Severity</th><th>Rule</th><th>Title</th><th>ATT&amp;CK</th><th>Source IP</th><th>Verdict</th></tr></thead><tbody>{al_rows}</tbody></table>
 </body></html>"""

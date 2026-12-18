@@ -5,6 +5,7 @@ import json
 import streamlit as st
 
 from main import BASE_DIR, run_triage
+from socpulse.ai_assistant import analyze_soc_triage_with_ai
 from socpulse.folder_monitor import FolderMonitor
 from socpulse.memory_db import SOCMemoryStore
 
@@ -95,13 +96,14 @@ c3.metric("Actionable Alerts", summary["alerts"])
 c4.metric("Incidents Correlated", summary["incidents"])
 c5.metric("Memory Known Actors", summary["memory_stats"]["known_actors"])
 
-tab_feed, tab_alerts, tab_mem, tab_sock, tab_proc, tab_export = st.tabs([
+tab_feed, tab_alerts, tab_mem, tab_sock, tab_proc, tab_export, tab_ai = st.tabs([
     "Event Feed",
     "Incidents & Alerts",
     "SQLite Memory",
     "Active Sockets (ss)",
     "Running Processes (ps)",
     "IOCs & Reports",
+    "AI Analyst",
 ])
 
 with tab_feed:
@@ -132,3 +134,15 @@ with tab_proc:
 with tab_export:
     st.json(summary["iocs"])
     st.write(f"Saved local report files under `output/`: `{summary['reports']}`")
+
+with tab_ai:
+    st.subheader("AI SOC Analyst & Command Assistant")
+    soc_q = st.text_area(
+        "Ask for incident triage, MITRE ATT&CK kill-chain summary, containment commands, or Splunk SPL queries",
+        value="Analyze the correlated incidents and alerts, explain MITRE ATT&CK phases, and provide read-only Linux triage and Splunk SPL commands.",
+        height=100,
+    )
+    if st.button("Run AI SOC Triage", key="socpulse_ai_btn"):
+        ai_res = analyze_soc_triage_with_ai(summary, soc_q)
+        st.caption(f"Provider: `{ai_res.get('provider')}` · Model: `{ai_res.get('model')}`")
+        st.markdown(ai_res.get("analysis", "No response returned."))
