@@ -162,14 +162,24 @@ def parse_windows_events(text: str, source_file: str = "windows_event", start_li
         s = line.strip()
         if not s:
             continue
-        rec = json.loads(s)
+        try:
+            rec = json.loads(s)
+        except json.JSONDecodeError:
+            continue
         if isinstance(rec, dict):
             events.append(_win_record_to_event(rec, source_file, idx))
     return events
 
 
 def _win_record_to_event(rec: Dict[str, Any], source_file: str, line_no: int) -> Dict[str, Any]:
-    eid = int(rec.get("event_id", rec.get("EventID", 0)) or 0)
+    try:
+        eid = int(rec.get("event_id", rec.get("EventID", 0)) or 0)
+    except (TypeError, ValueError):
+        eid = 0
+    try:
+        dport = int(rec.get("dest_port") or 0)
+    except (TypeError, ValueError):
+        dport = 0
     etype = {
         4625: "win_logon_failure",
         4624: "win_logon_success",
@@ -180,6 +190,7 @@ def _win_record_to_event(rec: Dict[str, Any], source_file: str, line_no: int) ->
         4720: "win_user_created",
         4728: "win_group_member_added",
         4732: "win_group_member_added",
+        7045: "win_service_installed",
         1102: "win_audit_log_cleared",
         3: "win_network_connect",
     }.get(eid, f"win_event_{eid}")
@@ -192,7 +203,7 @@ def _win_record_to_event(rec: Dict[str, Any], source_file: str, line_no: int) ->
         "user": rec.get("user", rec.get("TargetUserName", "unknown")),
         "src_ip": rec.get("src_ip", rec.get("IpAddress", "")),
         "dest_ip": rec.get("dest_ip", ""),
-        "dest_port": int(rec.get("dest_port") or 0),
+        "dest_port": dport,
         "event_id": eid,
         "event_type": etype,
         "image": rec.get("image", rec.get("NewProcessName", "")),

@@ -19,6 +19,8 @@ def _is_benign_context(ev: Dict[str, Any]) -> bool:
         return True
     if src_type == "linux_journal" and ("kernel: ipv6: mld:" in msg or "networkmanager[" in msg):
         return True
+    if src_type == "firewall_log" and any(d in msg for d in ("dst=224.0.0.251", "dst=239.255.255.250", "dst=255.255.255.255")):
+        return True
     if src_type == "process_audit" and (cmd.startswith("grep ") or cmd.startswith("rg ") or "pytest" in cmd):
         return True
     return False
@@ -66,9 +68,12 @@ def evaluate_events(events: List[Dict[str, Any]], rules_path: Path) -> Dict[str,
                 if dport in rule["suspicious_ports"]:
                     matched = True
 
-            if not matched and "event_ids" in rule and ev.get("event_id"):
-                if int(ev["event_id"]) in rule["event_ids"]:
-                    matched = True
+            if not matched and "event_ids" in rule and ev.get("event_id") is not None:
+                try:
+                    if int(ev["event_id"]) in rule["event_ids"]:
+                        matched = True
+                except (TypeError, ValueError):
+                    pass
 
             if matched:
                 ev_matched = True

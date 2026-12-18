@@ -45,11 +45,12 @@ def correlate_incidents(events: List[Dict[str, Any]], alerts: List[Dict[str, Any
         key = al.get("src_ip") or al.get("host") or "unknown"
         by_actor[key].append(al)
 
+    sev_rank = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
     for actor, group in by_actor.items():
         if len(group) >= 2:
             techniques = sorted({g["mitre_technique"] for g in group})
-            severities = [g["severity"] for g in group]
-            top_sev = "Critical" if "Critical" in severities else "High"
+            severities = [str(g.get("severity", "Low")).title() for g in group]
+            top_sev = max(severities, key=lambda s: sev_rank.get(s, 0))
             incidents.append({
                 "incident_id": f"INC-CHAIN-{actor.replace('.', '-')}",
                 "title": f"Multi-Stage Attack Chain Linked to {actor} ({len(group)} correlated alerts)",

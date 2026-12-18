@@ -157,9 +157,9 @@ Nov 28 10:12:40 web-prod-01 sudo: deploy : COMMAND=/bin/bash -c "curl -fsSL http
         if (/"dest_port"\s*:\s*(4444|1337|5555|6666|9001)/.test(line)) pushAlert("High", "SP-1002", "Suspicious Outbound C2 Port Connection", "T1571");
         if (/(curl|wget).*\|\s*(bash|sh)/i.test(line)) pushAlert("Critical", "SP-1003", "Remote Payload Pipe-to-Shell Execution", "T1059.004");
         if (/union select|\.\.\/etc\/passwd|<script>|sqlmap|nikto|nuclei/i.test(line)) pushAlert("High", "SP-1004", "Web Injection / Traversal / Scanner Probe", "T1190");
-        if (/"event_id"\s*:\s*1102\b/i.test(line)) pushAlert("Critical", "SP-1005", "Windows Security Audit Log Cleared (Event 1102)", "T1070.001");
-        if (/"event_id"\s*:\s*4720\b/i.test(line)) pushAlert("Medium", "SP-1006", "New Local/Domain Account Created (Event 4720)", "T1136.001");
-        if (/\[UFW BLOCK\]/i.test(line)) pushAlert("Medium", "SP-1007", "Firewall Drop / Port Probe (UFW)", "T1046");
+        if (/"event_id"\s*:\s*4720\b/i.test(line)) pushAlert("Medium", "SP-1005", "New Local/Domain Account Created (Event 4720)", "T1136");
+        if (/"event_id"\s*:\s*1102\b/i.test(line)) pushAlert("Critical", "SP-1006", "Windows Security Audit Log Cleared (Event 1102)", "T1070.001");
+        if (/\[UFW BLOCK\]/i.test(line) && !/DST=(?:224\.0\.0\.251|239\.255\.255\.250|255\.255\.255\.255)/i.test(line)) pushAlert("Medium", "SP-1009", "Firewall Drop / Port Probe (UFW)", "T1046");
       }
 
       const incs = [];
