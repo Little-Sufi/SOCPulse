@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SOCPulse — SIEM Log Triage, File Analyzer &amp; Splunk CIM Workbench</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self';" />
   <link rel="icon" href="assets/socpulse-logo.svg" type="image/svg+xml" />
   <style>
     :root { --bg:#050b14; --card:#0c1526; --border:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --crit:#ef4444; --high:#f97316; --med:#eab308; }
@@ -28,9 +29,17 @@
     .stat .l { font-size:.8rem; color:var(--muted); }
     .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
     .inc { border-left:4px solid var(--crit); }
-    table { width:100%; border-collapse:collapse; margin-top:8px; font-size:.85rem; }
-    th,td { border-bottom:1px solid var(--border); padding:8px; text-align:left; vertical-align:top; }
-    th { color:var(--muted); font-weight:600; font-size:.78rem; text-transform:uppercase; }
+    .table-wrap { width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    table { width:100%; min-width:680px; border-collapse:collapse; margin-top:8px; font-size:.85rem; }
+    th,td { border-bottom:1px solid var(--border); padding:8px; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+    th { color:var(--muted); font-weight:600; font-size:.78rem; text-transform:uppercase; white-space:nowrap; }
+    td code, #iocsOut { overflow-wrap:anywhere; word-break:break-word; }
+    @media (max-width:560px) {
+      .wrap { padding:16px 14px 48px; }
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+      .stat { padding:11px 12px; }
+      .card { padding:14px; }
+    }
     .badge { padding:2px 8px; border-radius:999px; font-size:.73rem; font-weight:700; display:inline-block; }
     .Critical { background:#450a0a; color:#fca5a5; }
     .High { background:#431407; color:#fdba74; }
@@ -83,10 +92,12 @@
 
     <div class="card">
       <h3>Actionable Alerts</h3>
-      <table>
-        <thead><tr><th>Severity</th><th>Rule</th><th>Title</th><th>MITRE ATT&amp;CK</th><th>Evidence</th></tr></thead>
-        <tbody id="alertsBody"></tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Severity</th><th>Rule</th><th>Title</th><th>MITRE ATT&amp;CK</th><th>Evidence</th></tr></thead>
+          <tbody id="alertsBody"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
